@@ -54,8 +54,16 @@ def classify_files_node(
     
     # 遍历所有文件进行分类
     for file_obj in state.files:
-        # 提取文件名（不含路径和扩展名）
-        file_name: str = file_obj.url.split("/")[-1] if "/" in file_obj.url else file_obj.url
+        # 从url中提取文件名（更稳健的处理）
+        file_url: str = file_obj.url
+        # 处理不同格式的URL/路径
+        if "/" in file_url:
+            file_name: str = file_url.split("/")[-1]
+        elif "\\" in file_url:
+            file_name: str = file_url.split("\\")[-1]
+        else:
+            file_name: str = file_url
+        
         file_name_lower: str = file_name.lower()
         
         # 获取文件扩展名

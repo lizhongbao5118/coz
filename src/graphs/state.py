@@ -25,7 +25,7 @@ class GlobalState(BaseModel):
     files: List[File] = Field(default=[], description="上传的文件列表")
     
     # 文件分类结果
-    file_mapping: Dict[str, Dict[str, Any]] = Field(default={}, description="文件类型映射：{doc_type: {file_id, file_type, file_name}}")
+    file_mapping: Dict[str, List[Dict[str, Any]]] = Field(default={}, description="文件类型映射：{doc_type: [file_info_list]}")
     missing_docs: List[str] = Field(default=[], description="缺失的必交文档列表")
     error_message: str = Field(default="", description="错误消息")
     
@@ -66,7 +66,7 @@ class ClassifyFilesInput(BaseModel):
 
 class ClassifyFilesOutput(BaseModel):
     """文件分类节点输出"""
-    file_mapping: Dict[str, Dict[str, Any]] = Field(..., description="文件类型映射")
+    file_mapping: Dict[str, List[Dict[str, Any]]] = Field(..., description="文件类型映射：{doc_type: [file_info_list]}")
     missing_docs: List[str] = Field(default=[], description="缺失的必交文档列表")
     error_message: str = Field(default="", description="错误消息")
 
@@ -74,7 +74,7 @@ class ClassifyFilesOutput(BaseModel):
 # 2. 图片OCR节点
 class OCRImagesInput(BaseModel):
     """图片OCR节点输入"""
-    file_mapping: Dict[str, Dict[str, Any]] = Field(..., description="文件类型映射")
+    file_mapping: Dict[str, List[Dict[str, Any]]] = Field(..., description="文件类型映射：{doc_type: [file_info_list]}")
 
 
 class OCRImagesOutput(BaseModel):
@@ -86,7 +86,7 @@ class OCRImagesOutput(BaseModel):
 # 3. PDF文本提取节点
 class ExtractPDFTextInput(BaseModel):
     """PDF文本提取节点输入"""
-    file_mapping: Dict[str, Dict[str, Any]] = Field(..., description="文件类型映射")
+    file_mapping: Dict[str, List[Dict[str, Any]]] = Field(..., description="文件类型映射：{doc_type: [file_info_list]}")
 
 
 class ExtractPDFTextOutput(BaseModel):
