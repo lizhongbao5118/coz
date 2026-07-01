@@ -1,5 +1,6 @@
 # 文件分类与校验节点
 import re
+import logging
 from typing import Dict, Any, List
 from langchain_core.runnables import RunnableConfig
 from langgraph.runtime import Runtime
@@ -17,12 +18,14 @@ def classify_files_node(
     desc: 根据文件名识别文档类型，校验必交文件是否齐全，生成文件映射表
     
     处理逻辑：
-    1. 根据文件名关键词识别8类文档
-    2. 校验必交文件是否齐全
-    3. 区分图片类和PDF类文件
-    4. 输出标准化文件映射
+    1. 从File对象的url字段提取真实文件名（去除URL参数和签名）
+    2. 根据文件名关键词识别8类文档
+    3. 校验必交文件是否齐全
+    4. 区分图片类和PDF类文件
+    5. 输出标准化文件映射
     """
     ctx = runtime.context
+    logger = logging.getLogger(__name__)
     
     # 文档类型识别规则：文档类型 -> 关键词列表
     doc_type_keywords: Dict[str, List[str]] = {
@@ -56,13 +59,31 @@ def classify_files_node(
     for file_obj in state.files:
         # 从url中提取文件名（更稳健的处理）
         file_url: str = file_obj.url
-        # 处理不同格式的URL/路径
-        if "/" in file_url:
-            file_name: str = file_url.split("/")[-1]
-        elif "\\" in file_url:
-            file_name: str = file_url.split("\\")[-1]
+        
+        # 记录原始URL用于调试
+        logger.info(f"处理文件URL: {file_url}")
+        
+        # 去除URL查询参数（?后面的部分）
+        clean_url: str = file_url.split("?")[0]
+        
+        # 处理不同格式的URL/路径，提取文件名
+        if "/" in clean_url:
+            file_name: str = clean_url.split("/")[-1]
+        elif "\\" in clean_url:
+            file_name: str = clean_url.split("\\")[-1]
         else:
-            file_name: str = file_url
+            file_name: str = clean_url
+        
+        # URL解码（处理可能的编码字符）
+        # 例如：%E8%BA%AB%E4%BB%BD%E8%AF%81 -> 身份证
+        try:
+            from urllib.parse import unquote
+            file_name = unquote(file_name)
+        except Exception as e:
+            logger.warning(f"URL解码失败: {e}, 使用原始文件名")
+        
+        # 记录提取的文件名用于调试
+        logger.info(f"提取的文件名: {file_name}")
         
         file_name_lower: str = file_name.lower()
         
@@ -78,9 +99,31 @@ def classify_files_node(
             for keyword in keywords:
                 if keyword.lower() in file_name_lower:
                     detected_type = doc_type
+                    logger.info(f"匹配到关键词 '{keyword}'，识别为 '{doc_type}'")
                     break
             if detected_type:
                 break
+        
+        # 如果没有识别出类型，尝试使用File对象的file_type字段辅助判断
+        if not detected_type:
+            # 根据文件扩展名进行默认分类（应急策略）
+            if file_ext in image_extensions:
+                # 图片类型文件，可能是身份证或毕业证
+                # 尝试从URL路径的其他部分提取关键词
+                # 例如：https://xxx.com/身份证/abc.jpg -> 可能包含"身份证"
+                path_parts = clean_url.split("/")
+                for part in path_parts:
+                    part_lower = part.lower()
+                    for doc_type, keywords in doc_type_keywords.items():
+                        for keyword in keywords:
+                            if keyword.lower() in part_lower and doc_type in ["身份证", "毕业证书"]:
+                                detected_type = doc_type
+                                logger.info(f"从路径部分 '{part}' 匹配到关键词，识别为 '{doc_type}'")
+                                break
+                        if detected_type:
+                            break
+                    if detected_type:
+                        break
         
         # 如果识别出类型，添加到映射
         if detected_type:
@@ -105,6 +148,10 @@ def classify_files_node(
             file_mapping[detected_type].append(file_info)
             
             detected_doc_types.append(detected_type)
+            logger.info(f"成功识别文件: {file_name} -> {detected_type} ({file_category})")
+        else:
+            # 未识别出类型，记录警告
+            logger.warning(f"未能识别文件类型: {file_name}, 扩展名: {file_ext}")
     
     # 校验必交文档是否齐全
     missing_docs: List[str] = []
@@ -116,13 +163,12 @@ def classify_files_node(
     error_message: str = ""
     if missing_docs:
         error_message = f"缺失必交文档：{', '.join(missing_docs)}"
+        logger.warning(f"文件分类完成，缺失文档：{missing_docs}")
+    else:
+        logger.info(f"文件分类完成，所有必交文档齐全，共识别 {len(detected_doc_types)} 个文件")
     
-    # 记录日志
-    if missing_docs:
-        # 仅记录到标准日志，不打印
-        import logging
-        logger = logging.getLogger(__name__)
-        logger.warning(f"文件分类完成，检测到缺失文档：{missing_docs}")
+    # 记录识别结果摘要
+    logger.info(f"文件映射结果: {list(file_mapping.keys())}")
     
     return ClassifyFilesOutput(
         file_mapping=file_mapping,
